@@ -21,6 +21,8 @@ cmake --build build --config Release
 
 The plugins end up in `build/KnightDrum_artefacts/Release/`.
 
+A standalone app is built as well, so KnightDrum can run on its own without a DAW. On macOS it ends up in `build/KnightDrum_artefacts/Release/Standalone/KnightDrum.app` (the 15 individual outputs are not available in standalone; use the Master output).
+
 **Linux** also needs these packages:
 
 ```
