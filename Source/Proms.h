@@ -330,6 +330,10 @@ inline const std::vector<ChipDef>& chipLibrary()
                 c.srcEngine = e; c.srcVoice = v; c.sampled = true;
                 L.push_back (c);
                 if (e == E1984 && (v == RIDE || v == CRASH)) { ChipDef d = c; d.id += "2"; d.name += " 2"; d.variant = 1; L.push_back (d); }
+                if (e == E1982 && (v == BASS || v == SNARE || v == CLAPS))
+                {   // second LinnDrum version (the earlier 1.1 sound) as its own chip
+                    ChipDef d = c; d.id += "2"; d.name += " B"; d.variant = 1; L.push_back (d);
+                }
             }
         for (int v = 0; v < kNumSlots; ++v)
             for (int e = 0; e < 3; ++e)
