@@ -35,13 +35,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout KnightDrumProcessor::createL
     return { p.begin(), p.end() };
 }
 
+// output op-amp stage: clean (linear) up to -2.9 dBFS, then a soft knee into a 0.9 ceiling.
+// (1.0 used a plain tanh, which already bent loud kicks; 1.1's clean bass drums would audibly distort through it)
+static inline float outStage (float x)
+{
+    const float u = x * 1.035f, a = std::abs (u);
+    if (a <= 0.72f) return u;
+    return std::copysign (0.72f + 0.18f * std::tanh ((a - 0.72f) / 0.18f), u);
+}
+
 KnightDrumProcessor::KnightDrumProcessor()
     : AudioProcessor (makeBuses()),
       apvts (*this, nullptr, "KnightDrum", createLayout())
 {
+    loadSampledRoms (BinaryData::roms_bin, (size_t) BinaryData::roms_binSize);   // the factory sounds
     for (int e = 0; e < 3; ++e)
         for (int v = 0; v < kNumVoices; ++v)
         {
+            if (const Rom* s = sampledRom (e, v)) { roms[(size_t) e][(size_t) v] = *s; continue; }
             if (e == E1980 && (v == RIDE || v == CRASH))
             {   // LM-1 had no cymbals: the LinnDrum cymbal played through the 1980 hardware (28 kHz, darker voice card)
                 roms[(size_t) e][(size_t) v] = RomBuilder::build (E1982, v);
@@ -50,8 +61,8 @@ KnightDrumProcessor::KnightDrumProcessor()
             }
             else roms[(size_t) e][(size_t) v] = RomBuilder::build (e, v);
         }
-    rom1984Ride2 = RomBuilder::build (E1984, RIDE, 1);
-    rom1984Crash2 = RomBuilder::build (E1984, CRASH, 1);
+    rom1984Ride2 = sampledRom (E1984, RIDE, 1) ? *sampledRom (E1984, RIDE, 1) : RomBuilder::build (E1984, RIDE, 1);
+    rom1984Crash2 = sampledRom (E1984, CRASH, 1) ? *sampledRom (E1984, CRASH, 1) : RomBuilder::build (E1984, CRASH, 1);
     for (int y = 0; y < 3; ++y)
         for (int v = 0; v < kNumVoices; ++v) { chipRom[(size_t) y][(size_t) v].store (nullptr); chipSel[(size_t) y][(size_t) v] = v < kNumSlots ? factoryChip (y, v) : -1; }
     for (int y = 0; y < 3; ++y)
@@ -145,6 +156,7 @@ void KnightDrumProcessor::fireVoice (int v, int level, int flags, juce::MidiBuff
         rom = &roms[(size_t) eng][(size_t) v];
         if (eng == E1984 && (flags & 2) && (v == RIDE || v == CRASH)) rom = v == RIDE ? &rom1984Ride2 : &rom1984Crash2;
     }
+    if (rom->linear) g *= 1.9f;      // 1.1 factory sounds are loudness-matched below full scale: bring them up to the old level
     float decayMul = 1.0f;
     const bool open = (flags & 1) != 0;
     if (v == HIHAT && ! open)
@@ -586,8 +598,8 @@ void KnightDrumProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             if (dest[v] > 0)
             {   // own output: its fader and pan, same analog stage, not the master VOLUME
                 const int ch = 2 * (dest[v] - 1);
-                auxUp.getChannelPointer ((size_t) ch)[i] = std::tanh (s * smPanL[(size_t) v] * 0.82f * 1.15f) * 0.9f;
-                auxUp.getChannelPointer ((size_t) ch + 1)[i] = std::tanh (s * smPanR[(size_t) v] * 0.82f * 1.15f) * 0.9f;
+                auxUp.getChannelPointer ((size_t) ch)[i] = outStage (s * smPanL[(size_t) v] * 0.82f);
+                auxUp.getChannelPointer ((size_t) ch + 1)[i] = outStage (s * smPanR[(size_t) v] * 0.82f);
                 continue;
             }
             l += s * smPanL[(size_t) v];
@@ -595,8 +607,8 @@ void KnightDrumProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         }
         smVol += (vol - smVol) * sm;
         l *= smVol * 0.82f; r *= smVol * 0.82f;
-        L[i] = std::tanh (l * 1.15f) * 0.9f;
-        R[i] = std::tanh (r * 1.15f) * 0.9f;
+        L[i] = outStage (l);
+        R[i] = outStage (r);
     }
     { auto mainBlock = block.getSubsetChannelBlock (0, 2); oversampler->processSamplesDown (mainBlock); }
     if (anyAux)

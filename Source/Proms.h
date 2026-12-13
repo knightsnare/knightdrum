@@ -63,6 +63,7 @@ struct ChipDef {
     int srcEngine = -1, srcVoice = -1, variant = 0;   // stock chips: which modelled voice
     int recipe = R_NONE;                              // recreations
     int kit = -1;                                     // kit-set chips: which kit
+    bool sampled = false;                             // KnightDrum 1.1 factory sound (resynthesised, roms.bin)
 };
 
 inline uint32_t bit (int v) { return 1u << v; }
@@ -320,12 +321,24 @@ inline const std::vector<ChipDef>& chipLibrary()
         const uint32_t toms = bit (TOMHI) | bit (TOMMID) | bit (TOMLO), congas = bit (CONGAHI) | bit (CONGALO);
         for (int v = 0; v < kNumSlots; ++v)
             for (int e = 0; e < 3; ++e)
+            {   // KnightDrum 1.1 factory sounds (the stock chips of each machine)
+                ChipDef c;
+                c.id = std::string (mid[e]) + "S_" + vid[v];
+                c.name = std::string (mname[e]) + " " + ((e == E1980 && v == SIDESTICK) ? "RIMSHOT" : slotName (v));
+                c.line2 = "STOCK " + std::to_string (1980 + 2 * e);
+                c.fits = (v >= TOMHI && v <= TOMLO) ? toms : (v == CONGAHI || v == CONGALO) ? congas : bit (v);
+                c.srcEngine = e; c.srcVoice = v; c.sampled = true;
+                L.push_back (c);
+                if (e == E1984 && (v == RIDE || v == CRASH)) { ChipDef d = c; d.id += "2"; d.name += " 2"; d.variant = 1; L.push_back (d); }
+            }
+        for (int v = 0; v < kNumSlots; ++v)
+            for (int e = 0; e < 3; ++e)
             {
                 if (e == E1980 && (v == RIDE || v == CRASH)) continue;     // the LM-1 had no cymbals
                 ChipDef c;
                 c.id = std::string (mid[e]) + "_" + vid[v];
                 c.name = std::string (mname[e]) + " " + ((e == E1980 && v == SIDESTICK) ? "CLAVES" : slotName (v));
-                c.line2 = "STOCK " + std::to_string (1980 + 2 * e);
+                c.line2 = "V1 SYNTH " + std::to_string (1980 + 2 * e);    // the KnightDrum 1.0 voices, kept as chips
                 c.fits = (v >= TOMHI && v <= TOMLO) ? toms : (v == CONGAHI || v == CONGALO) ? congas : bit (v);
                 c.srcEngine = e; c.srcVoice = v;
                 L.push_back (c);
@@ -397,8 +410,7 @@ inline int factoryChip (int year, int slot)
     const char* mid[3] = { "LM1", "LD", "L9K" };
     const char* vid[kNumSlots] = { "BASS", "SNARE", "SIDESTICK", "HIHAT", "TOMHI", "TOMMID", "TOMLO", "RIDE", "CRASH",
                                    "CABASA", "TAMB", "CONGAHI", "CONGALO", "COWBELL", "CLAPS" };
-    int e = (year == E1980 && (slot == RIDE || slot == CRASH)) ? E1982 : year;
-    return chipIndexById (std::string (mid[e]) + "_" + vid[slot]);
+    return chipIndexById (std::string (mid[year]) + "S_" + vid[slot]);   // 1.1 factory sounds
 }
 
 // chips offered for one socket, by group: 0 MACHINES (stock, factory first) 1 ALTERNATES 2 CLASSIC KITS 3 GENRE KITS
@@ -460,7 +472,12 @@ public:
             r.filterHz = std::min (19000.0, st.chipRate * 0.45);
             return r;
         }
-        if (! c.recreation) r = RomBuilder::build (c.srcEngine, c.srcVoice, c.variant, rate);
+        if (c.sampled)
+        {   // 1.1 factory sound: plays at its own rate and resolution on any machine
+            if (const Rom* s = sampledRom (c.srcEngine, c.srcVoice, c.variant)) return *s;
+            r = RomBuilder::build (c.srcEngine, c.srcVoice, c.variant, rate);
+        }
+        else if (! c.recreation) r = RomBuilder::build (c.srcEngine, c.srcVoice, c.variant, rate);
         else
         {
             r.rate = rate;

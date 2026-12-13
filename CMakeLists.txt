@@ -5,7 +5,7 @@ if(APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
     set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Universal binary" FORCE)
 endif()
 
-project(KnightDrum VERSION 1.0.0 LANGUAGES C CXX)
+project(KnightDrum VERSION 1.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -51,6 +51,7 @@ juce_add_binary_data(KnightDrumAssets SOURCES
     Assets/led_on.png
     Assets/knob_master.png
     Assets/seq_panel.jpg
+    Assets/roms.bin
     Assets/led_song.png
     Assets/led_pattern.png
     Assets/led_bpm.png
