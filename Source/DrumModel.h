@@ -16,6 +16,8 @@
 #include <vector>
 #include <array>
 #include <algorithm>
+#include <map>
+#include <cstring>
 
 namespace kd {
 
@@ -66,7 +68,37 @@ struct Rom {
     std::vector<float> data;   // decoded 8-bit companded samples
     double rate = 35000;       // native playback clock (Hz)
     double filterHz = 12000;   // fixed analog reconstruction filter on the voice card
+    bool linear = false;       // true: high-resolution ROM, read with linear interpolation (no stepped DAC)
 };
+
+// ------------------------------------------------------------------ factory sounds (KnightDrum 1.1)
+// The stock 1980 / 1982 / 1984 sounds are KnightDrum's own resynthesised voices (tools/resynth.py),
+// loaded once at start-up from the roms.bin asset. Key: engine, voice, variant.
+inline std::map<int, Rom>& sampledRoms() { static std::map<int, Rom> m; return m; }
+inline int sampledKey (int e, int v, int var) { return e * 64 + v * 2 + var; }
+inline const Rom* sampledRom (int e, int v, int var = 0)
+{
+    auto& m = sampledRoms(); auto it = m.find (sampledKey (e, v, var));
+    return it == m.end() ? nullptr : &it->second;
+}
+// roms.bin: "KDR1", int32 count, then per sound: int32 engine, voice, variant, rate, n, int16[n]
+inline void loadSampledRoms (const void* data, size_t size)
+{
+    auto& m = sampledRoms(); m.clear();
+    const auto* p = static_cast<const uint8_t*> (data); const uint8_t* end = p + size;
+    auto rd = [&] (int32_t& v) { if (p + 4 > end) return false; std::memcpy (&v, p, 4); p += 4; return true; };
+    if (size < 8 || std::memcmp (p, "KDR1", 4) != 0) return;
+    p += 4; int32_t count = 0; rd (count);
+    for (int i = 0; i < count; ++i)
+    {
+        int32_t e, v, var, rate, n;
+        if (! (rd (e) && rd (v) && rd (var) && rd (rate) && rd (n)) || n < 0 || p + (size_t) n * 2 > end) return;
+        Rom r; r.rate = rate; r.filterHz = 19000.0; r.linear = true; r.data.resize ((size_t) n);
+        for (int k = 0; k < n; ++k) { int16_t s; std::memcpy (&s, p + (size_t) k * 2, 2); r.data[(size_t) k] = s / 32768.0f; }
+        p += (size_t) n * 2;
+        m[sampledKey (e, v, var)] = std::move (r);
+    }
+}
 
 // ------------------------------------------------------------------ voice synthesis ("burning the EPROMs")
 class RomBuilder {
@@ -335,7 +367,9 @@ struct VoicePlayer {
         if (!active) return 0.0f;
         size_t i = (size_t)pos;
         if (i >= rom->data.size()) { active = false; return (float)recon.p(0.0); }
-        double s = rom->data[i] * gain * env;          // zero-order hold: DAC output steps
+        double smp = rom->data[i];                     // zero-order hold: DAC output steps
+        if (rom->linear && i + 1 < rom->data.size()) smp += (rom->data[i + 1] - smp) * (pos - (double) i);
+        double s = smp * gain * env;
         env *= envMul * chokeMul;
         pos += inc;
         if (env < 1e-4f) active = false;
