@@ -80,6 +80,7 @@ fi
 AUTH=()
 try_profile() { xcrun notarytool history --keychain-profile "$1" >/dev/null 2>&1 && AUTH=(--keychain-profile "$1"); }
 try_profile "${NOTARY_PROFILE:-knightsnare}" || true
+for p in knightsnare-notary parallelogram-notary plutoz-notary; do [ ${#AUTH[@]} -gt 0 ] && break; try_profile "$p" || true; done
 if [ ${#AUTH[@]} -eq 0 ]; then
   TEAM_ID=$(echo "$APP_ID" | sed -E 's/.*\(([A-Z0-9]{10})\).*/\1/')
   P="${NOTARY_PROFILE:-knightsnare}"
