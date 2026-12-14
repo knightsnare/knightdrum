@@ -20,9 +20,9 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
-set(KD_FORMATS AU VST3)
+set(KD_FORMATS AU VST3 Standalone)
 if(NOT APPLE)
-    set(KD_FORMATS VST3 ${KD_EXTRA_FORMATS})
+    set(KD_FORMATS VST3 Standalone ${KD_EXTRA_FORMATS})
 endif()
 
 juce_add_plugin(KnightDrum
